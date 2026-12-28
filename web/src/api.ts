@@ -75,6 +75,8 @@ export interface Settings {
   publicBaseUrl?: string | null
   spotifyRedirectUri: string
   effectiveBaseUrl: string
+  /** Adres ustalony w konfiguracji serwera – nie edytuje się go w Ustawieniach. */
+  baseUrlFixed: boolean
 }
 
 export interface SummaryTrack {
@@ -129,12 +131,15 @@ export function rememberParty(code: string, name: string) {
 
 // ---------------- HTTP ----------------
 
+/** Adres API, gdy frontend działa pod inną domeną; pusty = ten sam adres. */
+export const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/+$/, '')
+
 export class ApiError extends Error {
   constructor(message: string, public status: number) { super(message) }
 }
 
 async function call<T>(method: string, url: string, body?: unknown, headers: Record<string, string> = {}): Promise<T> {
-  const res = await fetch(url, {
+  const res = await fetch(API_BASE + url, {
     method,
     headers: { ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}), ...headers },
     body: body !== undefined ? JSON.stringify(body) : undefined
@@ -154,8 +159,8 @@ const p = (code: string) => `/api/sessions/${encodeURIComponent(code.toUpperCase
 
 export const api = {
   // ustawienia
-  setupStatus: () => call<{ pinSet: boolean; youTube: boolean; spotify: boolean }>('GET', '/api/setup/status'),
-  setAdminPin: (pin: string, currentPin?: string) => call('POST', '/api/setup/pin', { pin, currentPin }),
+  setupStatus: () => call<{ pinSet: boolean; setupCodeRequired: boolean; youTube: boolean; spotify: boolean }>('GET', '/api/setup/status'),
+  setAdminPin: (pin: string, opts: { currentPin?: string; setupCode?: string } = {}) => call('POST', '/api/setup/pin', { pin, ...opts }),
   verifyPin: (pin: string) => call('POST', '/api/setup/verify', { pin }),
   getSettings: () => call<Settings>('GET', '/api/setup/settings', undefined, admin()),
   saveSettings: (s: { youTubeApiKey?: string; spotifyClientId?: string; spotifyClientSecret?: string; publicBaseUrl?: string }) =>

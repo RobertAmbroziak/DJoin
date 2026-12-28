@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { HubConnectionBuilder, HubConnectionState, LogLevel, type HubConnection } from '@microsoft/signalr'
-import { api, ApiError, getToken, type SessionState } from './api'
+import { api, API_BASE, ApiError, getToken, type SessionState } from './api'
 
 export interface Toast { id: number; message: string; kind: string }
 export interface Progress { itemId: string; positionMs: number; durationMs?: number | null; isPlaying: boolean; receivedAt: number }
@@ -39,7 +39,7 @@ export function useParty(code: string) {
     if (!token) return
     refresh()
     const conn: HubConnection = new HubConnectionBuilder()
-      .withUrl('/hubs/party')
+      .withUrl(`${API_BASE}/hubs/party`, { withCredentials: false })
       .withAutomaticReconnect([0, 1000, 2000, 5000, 10000, 10000, 30000])
       .configureLogging(LogLevel.Warning)
       .build()

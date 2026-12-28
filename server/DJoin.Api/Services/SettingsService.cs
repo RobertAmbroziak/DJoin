@@ -10,7 +10,7 @@ namespace DJoin.Api.Services;
 /// Klucze API i inne ustawienia wpisywane w aplikacji (ekran Ustawienia), nie w kodzie.
 /// Wartości są szyfrowane (ASP.NET Data Protection) i trzymane w bazie.
 /// </summary>
-public sealed class SettingsService(IServiceScopeFactory scopes, IDataProtectionProvider dp, ILogger<SettingsService> log)
+public sealed class SettingsService(IServiceScopeFactory scopes, IDataProtectionProvider dp, IConfiguration config, ILogger<SettingsService> log)
 {
     public const string AdminPinHash = "AdminPinHash";
     public const string YouTubeApiKey = "YouTubeApiKey";
@@ -107,9 +107,16 @@ public sealed class SettingsService(IServiceScopeFactory scopes, IDataProtection
         return SetAsync(new Dictionary<string, string?> { [AdminPinHash] = $"{Convert.ToBase64String(salt)}:{Convert.ToBase64String(hash)}" });
     }
 
-    /// <summary>Bazowy publiczny adres aplikacji (ustawienie albo adres z bieżącego żądania).</summary>
+    /// <summary>Publiczny adres API z konfiguracji serwera (App:PublicApiUrl); ma pierwszeństwo przed ekranem Ustawień.</summary>
+    public string? ConfiguredApiUrl => config["App:PublicApiUrl"] is { Length: > 0 } u ? u.TrimEnd('/') : null;
+
+    /// <summary>Adres frontendu, gdy działa osobno od API; pusty = ten sam adres.</summary>
+    public string FrontendUrl => config["App:FrontendUrl"]?.TrimEnd('/') ?? "";
+
+    /// <summary>Bazowy publiczny adres API (konfiguracja, ustawienie albo adres z bieżącego żądania).</summary>
     public async Task<string> GetBaseUrlAsync(HttpRequest? request)
     {
+        if (ConfiguredApiUrl is { } fixedUrl) return fixedUrl;
         var configured = await GetAsync(PublicBaseUrl);
         if (configured != null) return configured.TrimEnd('/');
         if (request != null) return $"{request.Scheme}://{request.Host}{request.PathBase}".TrimEnd('/');

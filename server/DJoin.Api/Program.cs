@@ -23,7 +23,16 @@ var enumConverter = new JsonStringEnumConverter(JsonNamingPolicy.CamelCase);
 builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(enumConverter));
 builder.Services.AddSignalR().AddJsonProtocol(o => o.PayloadSerializerOptions.Converters.Add(enumConverter));
 
-builder.Services.AddDataProtection().SetApplicationName("DJoin");
+var dataProtection = builder.Services.AddDataProtection().SetApplicationName("DJoin");
+// Klucze muszą przetrwać wymianę kontenera – inaczej nie da się odszyfrować ustawień z bazy.
+if (builder.Configuration["DataProtection:KeysPath"] is { Length: > 0 } keysPath)
+    dataProtection.PersistKeysToFileSystem(new DirectoryInfo(keysPath));
+
+// Frontend pod innym adresem niż API (np. Azure Static Web Apps). Puste = jedna aplikacja, CORS zbędny.
+var frontendUrl = builder.Configuration["App:FrontendUrl"]?.TrimEnd('/');
+if (!string.IsNullOrEmpty(frontendUrl))
+    builder.Services.AddCors(o => o.AddDefaultPolicy(p => p.WithOrigins(frontendUrl).AllowAnyHeader().AllowAnyMethod()));
+
 builder.Services.AddMemoryCache();
 builder.Services.AddProblemDetails();
 
@@ -32,6 +41,7 @@ builder.Services.AddSingleton(new HttpClient(new SocketsHttpHandler { PooledConn
     Timeout = TimeSpan.FromSeconds(15)
 });
 builder.Services.AddSingleton<SettingsService>();
+builder.Services.AddSingleton<PinGuard>();
 builder.Services.AddSingleton<YouTubeService>();
 builder.Services.AddSingleton<SpotifyService>();
 builder.Services.AddSingleton<PushService>();
@@ -47,6 +57,8 @@ using (var scope = app.Services.CreateScope())
     // MVP: schemat tworzony automatycznie (bez migracji, bo różne providery)
     await scope.ServiceProvider.GetRequiredService<AppDb>().Database.EnsureCreatedAsync();
 }
+
+if (!string.IsNullOrEmpty(frontendUrl)) app.UseCors(); // przed obsługą błędów, żeby frontend widział ich treść
 
 // błędy biznesowe -> JSON { error }
 app.Use(async (ctx, next) =>
@@ -68,6 +80,8 @@ app.Use(async (ctx, next) =>
 app.UseDefaultFiles();
 app.UseStaticFiles();
 
+app.MapGet("/api/health", async (AppDb db, CancellationToken ct) =>
+    await db.Database.CanConnectAsync(ct) ? Results.Ok(new { status = "ok" }) : Results.Json(new { status = "db" }, statusCode: 503));
 app.MapPartyApi();
 app.MapHub<PartyHub>("/hubs/party");
 app.MapFallbackToFile("index.html");
