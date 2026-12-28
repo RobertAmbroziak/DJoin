@@ -18,23 +18,29 @@ public static class Endpoints
         // ---------------- konfiguracja (ekran Ustawienia) ----------------
         var setup = api.MapGroup("/setup");
 
-        setup.MapGet("/status", async (SettingsService st, YouTubeService yt, SpotifyService sp) => new
+        setup.MapGet("/status", async (SettingsService st, YouTubeService yt, SpotifyService sp, PinGuard guard) => new
         {
             pinSet = await st.IsPinSetAsync(),
+            setupCodeRequired = guard.SetupCodeRequired,
             youTube = await yt.IsSearchEnabledAsync(),
             spotify = await sp.IsConfiguredAsync()
         });
 
-        setup.MapPost("/pin", async (PinRequest req, SettingsService st) =>
+        setup.MapPost("/pin", async (PinRequest req, HttpContext ctx, SettingsService st, PinGuard guard) =>
         {
-            if (string.IsNullOrWhiteSpace(req.Pin) || req.Pin.Trim().Length < 4) throw new AppException("PIN musi mieć min. 4 znaki.");
-            if (await st.IsPinSetAsync() && !await st.VerifyPinAsync(req.CurrentPin)) throw new AppException("Zły obecny PIN.", 401);
+            if (string.IsNullOrWhiteSpace(req.Pin) || req.Pin.Trim().Length < 6) throw new AppException("PIN musi mieć min. 6 znaków.");
+            if (await st.IsPinSetAsync())
+            {
+                if (!await guard.CheckAsync(ctx, () => st.VerifyPinAsync(req.CurrentPin))) throw new AppException("Zły obecny PIN.", 401);
+            }
+            else if (!await guard.CheckAsync(ctx, () => Task.FromResult(guard.VerifySetupCode(req.SetupCode))))
+                throw new AppException("Zły kod instalacyjny.", 401);
             await st.SetPinAsync(req.Pin.Trim());
             return Results.Ok();
         });
 
-        setup.MapPost("/verify", async (PinRequest req, SettingsService st) =>
-            await st.VerifyPinAsync(req.Pin) ? Results.Ok() : Results.Json(new { error = "Zły PIN." }, statusCode: 401));
+        setup.MapPost("/verify", async (PinRequest req, HttpContext ctx, SettingsService st, PinGuard guard) =>
+            await guard.CheckAsync(ctx, () => st.VerifyPinAsync(req.Pin)) ? Results.Ok() : Results.Json(new { error = "Zły PIN." }, statusCode: 401));
 
         var admin = setup.MapGroup("").AddEndpointFilter(RequireAdmin);
 
@@ -47,7 +53,8 @@ public static class Endpoints
                 await st.GetAsync(SettingsService.SpotifyClientSecret) != null,
                 await st.GetAsync(SettingsService.PublicBaseUrl),
                 await sp.RedirectUriAsync(http),
-                await st.GetBaseUrlAsync(http));
+                await st.GetBaseUrlAsync(http),
+                st.ConfiguredApiUrl != null);
         });
 
         admin.MapPut("/settings", async (SettingsUpdate req, SettingsService st) =>
@@ -211,17 +218,17 @@ public static class Endpoints
         });
 
         api.MapGet("/spotify/callback", async (string? code, string? state, string? error, HttpRequest http,
-            SpotifyService sp, AppDb db, PartyNotifier n, CancellationToken ct) =>
+            SpotifyService sp, SettingsService settings, AppDb db, PartyNotifier n, CancellationToken ct) =>
         {
             var st = state == null ? null : sp.ReadState(state);
             if (st == null) return Results.BadRequest("Nieprawidłowe lub przeterminowane logowanie Spotify. Spróbuj ponownie.");
             var session = await db.Sessions.FirstOrDefaultAsync(x => x.Id == st.Value.sessionId, ct);
             if (session == null) return Results.NotFound();
-            if (error != null || code == null) return Results.Redirect($"/p/{session.Code}?spotify=error");
+            if (error != null || code == null) return Results.Redirect($"{settings.FrontendUrl}/p/{session.Code}?spotify=error");
             await sp.ExchangeCodeAsync(session, code, http, ct);
             await db.SaveChangesAsync(ct);
             await n.StateChanged(session.Id);
-            return Results.Redirect($"/p/{session.Code}?spotify=ok");
+            return Results.Redirect($"{settings.FrontendUrl}/p/{session.Code}?spotify=ok");
         });
 
         // ---------------- push ----------------
@@ -255,7 +262,9 @@ public static class Endpoints
     {
         var st = ctx.HttpContext.RequestServices.GetRequiredService<SettingsService>();
         var pin = ctx.HttpContext.Request.Headers[PinHeader].ToString();
-        if (!await st.VerifyPinAsync(pin))
+        var guard = ctx.HttpContext.RequestServices.GetRequiredService<PinGuard>();
+        // brak nagłówka albo PIN jeszcze nieustawiony to nie próba zgadywania
+        if (pin.Length == 0 || !await st.IsPinSetAsync() || !await guard.CheckAsync(ctx.HttpContext, () => st.VerifyPinAsync(pin)))
             return Results.Json(new { error = await st.IsPinSetAsync() ? "Zły PIN administratora." : "Najpierw ustaw PIN w Ustawieniach." }, statusCode: 401);
         return await next(ctx);
     }

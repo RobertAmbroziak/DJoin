@@ -8,6 +8,8 @@ export default function Setup() {
   const [authed, setAuthed] = useState(false)
   const [pin, setPinInput] = useState(getPin())
   const [newPin, setNewPin] = useState('')
+  const [codeRequired, setCodeRequired] = useState(false)
+  const [setupCode, setSetupCode] = useState('')
   const [settings, setSettings] = useState<Settings | null>(null)
   const [ytKey, setYtKey] = useState('')
   const [spId, setSpId] = useState('')
@@ -27,6 +29,7 @@ export default function Setup() {
   useEffect(() => {
     api.setupStatus().then(async st => {
       setPinSet(st.pinSet)
+      setCodeRequired(st.setupCodeRequired)
       if (st.pinSet && getPin()) await load().catch(() => {})
     })
   }, [])
@@ -46,9 +49,9 @@ export default function Setup() {
   }
 
   const createPin = () => run(async () => {
-    if (newPin.length < 4) throw new Error('PIN musi mieć min. 4 znaki.')
-    await api.setAdminPin(newPin)
-    setPin(newPin)
+    if (newPin.trim().length < 6) throw new Error('PIN musi mieć min. 6 znaków.')
+    await api.setAdminPin(newPin, { setupCode: setupCode || undefined })
+    setPin(newPin.trim())
     setPinSet(true)
     await load()
   }, 'PIN ustawiony')
@@ -77,9 +80,9 @@ export default function Setup() {
   }, 'Usunięto')
 
   const changePin = () => run(async () => {
-    if (newPin.length < 4) throw new Error('PIN musi mieć min. 4 znaki.')
-    await api.setAdminPin(newPin, getPin())
-    setPin(newPin)
+    if (newPin.trim().length < 6) throw new Error('PIN musi mieć min. 6 znaków.')
+    await api.setAdminPin(newPin, { currentPin: getPin() })
+    setPin(newPin.trim())
     setNewPin('')
   }, 'PIN zmieniony')
 
@@ -93,7 +96,13 @@ export default function Setup() {
         <div className="card stack">
           <h2 style={{ marginTop: 0 }}>Pierwsze uruchomienie</h2>
           <p className="muted">Ustaw PIN administratora. Będzie potrzebny do zmiany ustawień i zakładania imprez.</p>
-          <input type="password" inputMode="numeric" placeholder="Nowy PIN (min. 4 znaki)" value={newPin} onChange={e => setNewPin(e.target.value)} />
+          {codeRequired && (
+            <>
+              <p className="muted small">Kod instalacyjny to wartość <code>SETUP_CODE</code> z pliku <code>.env</code> na serwerze.</p>
+              <input type="password" autoComplete="off" placeholder="Kod instalacyjny" value={setupCode} onChange={e => setSetupCode(e.target.value)} />
+            </>
+          )}
+          <input type="password" inputMode="numeric" placeholder="Nowy PIN (min. 6 znaków)" value={newPin} onChange={e => setNewPin(e.target.value)} />
           <button className="primary" onClick={createPin} disabled={busy}>Ustaw PIN</button>
         </div>
       )}
@@ -150,7 +159,7 @@ export default function Setup() {
             </div>
           </div>
 
-          <div className="card stack">
+          {!settings.baseUrlFixed && <div className="card stack">
             <h2 style={{ marginTop: 0 }}>Publiczny adres aplikacji</h2>
             <p className="muted small">
               Zostaw puste, jeśli aplikacja działa pod jednym adresem. Ustaw, gdy jest za tunelem/proxy
@@ -159,7 +168,7 @@ export default function Setup() {
             </p>
             <input value={baseUrl} onChange={e => setBaseUrl(e.target.value)} placeholder="https://..." />
             <button onClick={save} disabled={busy}>Zapisz</button>
-          </div>
+          </div>}
 
           <div className="card stack">
             <h2 style={{ marginTop: 0 }}>Zmień PIN</h2>

@@ -1,0 +1,6 @@
+**
+!server/DJoin.Api/**
+**/bin
+**/obj
+**/wwwroot
+**/.env

@@ -34,7 +34,9 @@ PWA, Wake Lock, push i logowanie Spotify wymagają **HTTPS**. Najprościej uży�
 devtunnel host -p 5080 --allow-anonymous     # albo: ngrok http 5080
 ```
 Adres tunelu wpisz w Ustawieniach → „Publiczny adres aplikacji”, a jego `/api/spotify/callback` w Spotify Dashboard.
-Docelowo: Azure App Service (włącz WebSockets).
+
+## Wdrożenie
+Frontend: Azure Static Web Apps, API i PostgreSQL: Docker na VPS za Cloudflare Tunnel. Instrukcja: [deploy/mikrus/README.md](deploy/mikrus/README.md).
 
 ## Jak to gra
 - Telefon hosta łączy się z głośnikiem BT w ustawieniach systemu, a w aplikacji zaznacza „Ten telefon jest odtwarzaczem”.

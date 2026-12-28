@@ -40,11 +40,11 @@ public record DeviceRequest(string DeviceId, string? Name);
 public record PushSubRequest(string Endpoint, PushKeys Keys);
 public record PushKeys(string P256dh, string Auth);
 
-public record PinRequest(string Pin, string? CurrentPin);
+public record PinRequest(string Pin, string? CurrentPin, string? SetupCode);
 public record SettingsDto(
     bool YouTubeApiKeySet, string? YouTubeApiKeyHint,
     string? SpotifyClientId, bool SpotifyClientSecretSet,
-    string? PublicBaseUrl, string SpotifyRedirectUri, string EffectiveBaseUrl);
+    string? PublicBaseUrl, string SpotifyRedirectUri, string EffectiveBaseUrl, bool BaseUrlFixed);
 /// <summary>null = bez zmian, "" = wyczyść.</summary>
 public record SettingsUpdate(string? YouTubeApiKey, string? SpotifyClientId, string? SpotifyClientSecret, string? PublicBaseUrl);
 

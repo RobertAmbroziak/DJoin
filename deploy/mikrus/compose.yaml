@@ -1,0 +1,64 @@
+# No ports are published on the host: the tunnel connects outward to Cloudflare.
+# The API trusts CF-Connecting-IP because of that; do not add "ports" to the app service.
+name: djoin
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: djoin
+      POSTGRES_USER: djoin
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U djoin -d djoin"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 15s
+    logging: *default-logging
+
+  app:
+    build:
+      context: ../..
+    restart: unless-stopped
+    environment:
+      Database__Provider: Postgres
+      ConnectionStrings__Postgres: Host=postgres;Database=djoin;Username=djoin;Password=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      App__FrontendUrl: ${FRONTEND_ORIGIN:?Set FRONTEND_ORIGIN in .env}
+      App__PublicApiUrl: ${PUBLIC_API_ORIGIN:?Set PUBLIC_API_ORIGIN in .env}
+      App__SetupCode: ${SETUP_CODE:?Set SETUP_CODE in .env}
+      App__BehindCloudflare: "true"
+      DataProtection__KeysPath: /app/keys
+    volumes:
+      - api-keys:/app/keys
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 15s
+    depends_on:
+      postgres:
+        condition: service_healthy
+    logging: *default-logging
+
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run --token ${CLOUDFLARE_TUNNEL_TOKEN:?Set CLOUDFLARE_TUNNEL_TOKEN in .env}
+    depends_on:
+      - app
+    logging: *default-logging
+
+volumes:
+  postgres-data:
+  api-keys:
