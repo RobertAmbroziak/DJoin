@@ -1,0 +1,8 @@
+﻿bin/
+obj/
+node_modules/
+server/DJoin.Api/wwwroot/
+.playwright-mcp/
+*.user
+.vs/
+Description.txt
